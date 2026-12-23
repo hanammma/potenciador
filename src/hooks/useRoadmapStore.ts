@@ -1,27 +1,5 @@
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { useCallback, useEffect, useState } from 'react';
 import { createInitialRoadmapState } from '../data/seedRoadmap';
-import { auth, googleProvider } from '../firebase';
-import {
-  clearAllFirestoreRoadmap,
-  createDatabaseRowBatch,
-  createFirestoreBranch,
-  createFirestoreNode,
-  createFirestoreProject,
-  createFirestoreResource,
-  deleteFirestoreBranchCascade,
-  deleteFirestoreNodeCascade,
-  deleteFirestoreProject,
-  deleteFirestoreResource,
-  loadFirestoreRoadmap,
-  seedFirestoreRoadmap,
-  updateFirestoreBranch,
-  updateFirestoreNode,
-  updateFirestoreProfile,
-  updateFirestoreProject,
-  updateFirestoreResource,
-  upsertFirestoreDailyLog,
-} from '../services/firestoreSync';
 import {
   ActiveTaskTimer,
   Branch,
@@ -36,6 +14,12 @@ import {
   StudyResource,
   ThemeMode,
 } from '../types/roadmap';
+import {
+  CsvImportSummary,
+  exportRoadmapToCsv,
+  importCsvIntoRoadmapState,
+  triggerCsvDownload,
+} from '../utils/csvSync';
 import {
   computeXP,
   deriveTitleFromUrl,
@@ -63,6 +47,9 @@ function loadLocalState(): RoadmapState {
             ...n,
             secondsSpent: Number(n.secondsSpent ?? 0),
           })),
+          resources: Array.isArray(parsed.resources) ? parsed.resources : [],
+          projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+          dailyLogs: Array.isArray(parsed.dailyLogs) ? parsed.dailyLogs : [],
         };
       }
     }
@@ -70,6 +57,14 @@ function loadLocalState(): RoadmapState {
     // Ignore storage corruption and return fresh seed
   }
   return createInitialRoadmapState();
+}
+
+function saveLocalState(nextState: RoadmapState): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+  } catch {
+    // Ignore quota errors
+  }
 }
 
 function loadActiveTimer(): ActiveTaskTimer | null {
@@ -89,18 +84,10 @@ function loadActiveTimer(): ActiveTaskTimer | null {
 export function useRoadmapStore() {
   const [state, setState] = useState<RoadmapState>(() => loadLocalState());
   const [activeTimer, setActiveTimer] = useState<ActiveTaskTimer | null>(() => loadActiveTimer());
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [syncError, setSyncError] = useState<string | null>(null);
 
   // Persist locally whenever state changes
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota errors
-    }
+    saveLocalState(state);
   }, [state]);
 
   // Persist active task timer
@@ -134,64 +121,12 @@ export function useRoadmapStore() {
     }
   }, [state.profile.theme]);
 
-  // Auth listener & Firestore hydration
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      if (!nextUser) {
-        return;
-      }
-      setSyncing(true);
-      setSyncError(null);
-      try {
-        const remote = await loadFirestoreRoadmap(nextUser.uid);
-        if (remote) {
-          setState(remote);
-        } else {
-          // Seed cloud with current local state
-          const localCurrent = loadLocalState();
-          const seeded: RoadmapState = {
-            ...localCurrent,
-            profile: { ...localCurrent.profile, ownerId: nextUser.uid },
-          };
-          await seedFirestoreRoadmap(nextUser.uid, seeded);
-          setState(seeded);
-        }
-      } catch (err) {
-        setSyncError(err instanceof Error ? err.message : 'Error al sincronizar con la nube');
-      } finally {
-        setSyncing(false);
-      }
-    });
-    return unsub;
+  const setTheme = useCallback((theme: ThemeMode) => {
+    setState((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, theme },
+    }));
   }, []);
-
-  const signInWithGoogle = useCallback(async () => {
-    setSyncError(null);
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'No se pudo iniciar sesión');
-    }
-  }, []);
-
-  const signOutUser = useCallback(async () => {
-    await signOut(auth);
-  }, []);
-
-  const setTheme = useCallback(
-    (theme: ThemeMode) => {
-      setState((prev) => ({
-        ...prev,
-        profile: { ...prev.profile, theme },
-      }));
-      if (user) {
-        void updateFirestoreProfile(user.uid, { theme });
-      }
-    },
-    [user]
-  );
 
   const cycleTheme = useCallback(() => {
     const rootIsDark = document.documentElement.classList.contains('dark');
@@ -214,12 +149,9 @@ export function useRoadmapStore() {
         ...prev,
         branches: [...prev.branches, newBranch],
       }));
-      if (user) {
-        void createFirestoreBranch(user.uid, newBranch);
-      }
       return newBranch;
     },
-    [state.branches.length, user]
+    [state.branches.length]
   );
 
   const updateBranch = useCallback(
@@ -228,23 +160,14 @@ export function useRoadmapStore() {
         ...prev,
         branches: prev.branches.map((b) => (b.id === branchId ? { ...b, ...patch } : b)),
       }));
-      if (user) {
-        void updateFirestoreBranch(user.uid, branchId, patch);
-      }
     },
-    [user]
+    []
   );
 
   const deleteBranch = useCallback(
     (branchId: string) => {
       const branchNodes = state.nodes.filter((n) => n.branchId === branchId);
       const nodeIds = branchNodes.map((n) => n.id);
-      const resourceIds = state.resources
-        .filter((r) => nodeIds.includes(r.nodeId))
-        .map((r) => r.id);
-      const projectIds = state.projects
-        .filter((p) => p.branchId === branchId)
-        .map((p) => p.id);
 
       setState((prev) => ({
         ...prev,
@@ -253,12 +176,8 @@ export function useRoadmapStore() {
         resources: prev.resources.filter((r) => !nodeIds.includes(r.nodeId)),
         projects: prev.projects.filter((p) => p.branchId !== branchId),
       }));
-
-      if (user) {
-        void deleteFirestoreBranchCascade(user.uid, branchId, nodeIds, resourceIds, projectIds);
-      }
     },
-    [state.nodes, state.projects, state.resources, user]
+    [state.nodes]
   );
 
   // --- Nodes ---
@@ -285,12 +204,9 @@ export function useRoadmapStore() {
         ...prev,
         nodes: [...prev.nodes, newNode],
       }));
-      if (user) {
-        void createFirestoreNode(user.uid, newNode);
-      }
       return newNode;
     },
-    [state.nodes, user]
+    [state.nodes]
   );
 
   const updateNodeStatus = useCallback(
@@ -313,12 +229,8 @@ export function useRoadmapStore() {
       if (!wasCompleted && status === 'Completado') {
         triggerStarConfetti();
       }
-
-      if (user) {
-        void updateFirestoreNode(user.uid, nodeId, { status, completedAt });
-      }
     },
-    [state.nodes, user]
+    [state.nodes]
   );
 
   const toggleNodeStar = useCallback(
@@ -328,7 +240,6 @@ export function useRoadmapStore() {
       const branchNodes = state.nodes.filter((n) => n.branchId === target.branchId);
       if (!isNodeUnlocked(target, branchNodes)) return;
 
-      // Touching the same star again removes/clears it
       const nextStars = target.stars === starValue ? 0 : Math.max(0, Math.min(5, starValue));
 
       setState((prev) => ({
@@ -339,27 +250,17 @@ export function useRoadmapStore() {
       if (nextStars >= 4 && target.stars < 4) {
         triggerStarConfetti();
       }
-
-      if (user) {
-        void updateFirestoreNode(user.uid, nodeId, { stars: nextStars });
-      }
     },
-    [state.nodes, user]
+    [state.nodes]
   );
 
-  const updateNodeNotes = useCallback(
-    (nodeId: string, notes: string) => {
-      const clamped = notes.slice(0, 4000);
-      setState((prev) => ({
-        ...prev,
-        nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, notes: clamped } : n)),
-      }));
-      if (user) {
-        void updateFirestoreNode(user.uid, nodeId, { notes: clamped });
-      }
-    },
-    [user]
-  );
+  const updateNodeNotes = useCallback((nodeId: string, notes: string) => {
+    const clamped = notes.slice(0, 4000);
+    setState((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, notes: clamped } : n)),
+    }));
+  }, []);
 
   const updateNodeMeta = useCallback(
     (nodeId: string, patch: Partial<Pick<SkillNode, 'name' | 'branchId' | 'order'>>) => {
@@ -367,31 +268,17 @@ export function useRoadmapStore() {
         ...prev,
         nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, ...patch } : n)),
       }));
-      if (user) {
-        void updateFirestoreNode(user.uid, nodeId, patch);
-      }
     },
-    [user]
+    []
   );
 
-  const deleteNode = useCallback(
-    (nodeId: string) => {
-      const resourceIds = state.resources
-        .filter((r) => r.nodeId === nodeId)
-        .map((r) => r.id);
-
-      setState((prev) => ({
-        ...prev,
-        nodes: prev.nodes.filter((n) => n.id !== nodeId),
-        resources: prev.resources.filter((r) => r.nodeId !== nodeId),
-      }));
-
-      if (user) {
-        void deleteFirestoreNodeCascade(user.uid, nodeId, resourceIds);
-      }
-    },
-    [state.resources, user]
-  );
+  const deleteNode = useCallback((nodeId: string) => {
+    setState((prev) => ({
+      ...prev,
+      nodes: prev.nodes.filter((n) => n.id !== nodeId),
+      resources: prev.resources.filter((r) => r.nodeId !== nodeId),
+    }));
+  }, []);
 
   // --- Resources ---
   const addResource = useCallback(
@@ -416,13 +303,9 @@ export function useRoadmapStore() {
         ...prev,
         resources: [...prev.resources, newRes],
       }));
-
-      if (user) {
-        void createFirestoreResource(user.uid, newRes);
-      }
       return { ok: true };
     },
-    [user]
+    []
   );
 
   const toggleResourceWatched = useCallback(
@@ -441,26 +324,16 @@ export function useRoadmapStore() {
       if (nextWatched) {
         triggerStarConfetti();
       }
-
-      if (user) {
-        void updateFirestoreResource(user.uid, resourceId, { watched: nextWatched });
-      }
     },
-    [state.resources, user]
+    [state.resources]
   );
 
-  const deleteResource = useCallback(
-    (resourceId: string) => {
-      setState((prev) => ({
-        ...prev,
-        resources: prev.resources.filter((r) => r.id !== resourceId),
-      }));
-      if (user) {
-        void deleteFirestoreResource(user.uid, resourceId);
-      }
-    },
-    [user]
-  );
+  const deleteResource = useCallback((resourceId: string) => {
+    setState((prev) => ({
+      ...prev,
+      resources: prev.resources.filter((r) => r.id !== resourceId),
+    }));
+  }, []);
 
   // --- Projects ---
   const addProject = useCallback(
@@ -496,13 +369,9 @@ export function useRoadmapStore() {
       if (status === 'Terminado' || status === 'Publicado') {
         triggerStarConfetti();
       }
-
-      if (user) {
-        void createFirestoreProject(user.uid, newProj);
-      }
       return { ok: true };
     },
-    [user]
+    []
   );
 
   const updateProject = useCallback(
@@ -526,12 +395,8 @@ export function useRoadmapStore() {
       ) {
         triggerStarConfetti();
       }
-
-      if (user) {
-        void updateFirestoreProject(user.uid, projectId, patch);
-      }
     },
-    [state.projects, user]
+    [state.projects]
   );
 
   const logProjectMinutes = useCallback(
@@ -544,18 +409,12 @@ export function useRoadmapStore() {
     [state.projects, updateProject]
   );
 
-  const deleteProject = useCallback(
-    (projectId: string) => {
-      setState((prev) => ({
-        ...prev,
-        projects: prev.projects.filter((p) => p.id !== projectId),
-      }));
-      if (user) {
-        void deleteFirestoreProject(user.uid, projectId);
-      }
-    },
-    [user]
-  );
+  const deleteProject = useCallback((projectId: string) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.filter((p) => p.id !== projectId),
+    }));
+  }, []);
 
   // --- Daily Goal & Streak ---
   const markStudiedToday = useCallback(
@@ -593,16 +452,8 @@ export function useRoadmapStore() {
       }));
 
       triggerStarConfetti();
-
-      if (user) {
-        void updateFirestoreProfile(user.uid, {
-          streakCount: nextStreak,
-          lastStudyDate: today,
-        });
-        void upsertFirestoreDailyLog(user.uid, nextLog, Boolean(existingLog));
-      }
     },
-    [state.dailyLogs, state.nodes, state.profile, state.projects, user]
+    [state.dailyLogs, state.nodes, state.profile, state.projects]
   );
 
   const logExtraStudyMinutesToday = useCallback(
@@ -624,35 +475,22 @@ export function useRoadmapStore() {
           ? prev.dailyLogs.map((l) => (l.date === today ? nextLog : l))
           : [...prev.dailyLogs, nextLog].sort((a, b) => a.date.localeCompare(b.date)),
       }));
-
-      if (user) {
-        void upsertFirestoreDailyLog(user.uid, nextLog, Boolean(existingLog));
-      }
     },
-    [state.dailyLogs, state.nodes, state.projects, user]
+    [state.dailyLogs, state.nodes, state.projects]
   );
 
-  const updateDailyGoals = useCallback(
-    (dailyGoalMinutes: number, dailyGoalNodes: number) => {
-      const mins = Math.max(5, Math.min(720, dailyGoalMinutes));
-      const nodesGoal = Math.max(1, Math.min(50, dailyGoalNodes));
-      setState((prev) => ({
-        ...prev,
-        profile: {
-          ...prev.profile,
-          dailyGoalMinutes: mins,
-          dailyGoalNodes: nodesGoal,
-        },
-      }));
-      if (user) {
-        void updateFirestoreProfile(user.uid, {
-          dailyGoalMinutes: mins,
-          dailyGoalNodes: nodesGoal,
-        });
-      }
-    },
-    [user]
-  );
+  const updateDailyGoals = useCallback((dailyGoalMinutes: number, dailyGoalNodes: number) => {
+    const mins = Math.max(5, Math.min(720, dailyGoalMinutes));
+    const nodesGoal = Math.max(1, Math.min(50, dailyGoalNodes));
+    setState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        dailyGoalMinutes: mins,
+        dailyGoalNodes: nodesGoal,
+      },
+    }));
+  }, []);
 
   // --- Database Tab Bidirectional Add Row ---
   const addDatabaseRow = useCallback(
@@ -737,17 +575,28 @@ export function useRoadmapStore() {
         triggerStarConfetti();
       }
 
-      if (user) {
-        void createDatabaseRowBatch(user.uid, {
-          newBranch: createdBranch,
-          newNode,
-          newResource: createdResource,
-        });
-      }
-
       return { ok: true };
     },
-    [state.branches, state.nodes, user]
+    [state.branches, state.nodes]
+  );
+
+  // --- CSV Export / Import (100% local backup & upsert) ---
+  const exportCsv = useCallback((): { rowCount: number } => {
+    const { csv, rowCount } = exportRoadmapToCsv(state);
+    triggerCsvDownload(csv);
+    return { rowCount };
+  }, [state]);
+
+  const importCsv = useCallback(
+    (csvText: string): CsvImportSummary => {
+      const { nextState, summary } = importCsvIntoRoadmapState(state, csvText);
+      if (summary.ok) {
+        saveLocalState(nextState);
+        setState(nextState);
+      }
+      return summary;
+    },
+    [state]
   );
 
   const addSkillSeconds = useCallback(
@@ -768,12 +617,8 @@ export function useRoadmapStore() {
       if (prevSeconds < MIN_SKILL_SECONDS && nextSeconds >= MIN_SKILL_SECONDS) {
         triggerStarConfetti();
       }
-
-      if (user) {
-        void updateFirestoreNode(user.uid, nodeId, { secondsSpent: nextSeconds });
-      }
     },
-    [state.nodes, user]
+    [state.nodes]
   );
 
   const startTaskTimer = useCallback(
@@ -790,9 +635,6 @@ export function useRoadmapStore() {
             n.id === nodeId ? { ...n, status: 'En curso' } : n
           ),
         }));
-        if (user) {
-          void updateFirestoreNode(user.uid, nodeId, { status: 'En curso', completedAt: '' });
-        }
       }
 
       setActiveTimer({
@@ -803,7 +645,7 @@ export function useRoadmapStore() {
         accumulatedSeconds: 0,
       });
     },
-    [state.nodes, user]
+    [state.nodes]
   );
 
   const pauseTaskTimer = useCallback(() => {
@@ -850,12 +692,8 @@ export function useRoadmapStore() {
         if (prevSec < MIN_SKILL_SECONDS && nextSec >= MIN_SKILL_SECONDS) {
           triggerStarConfetti();
         }
-        if (user) {
-          void updateFirestoreNode(user.uid, targetNode.id, { secondsSpent: nextSec });
-        }
       }
 
-      // Also log study minutes into today's daily log
       const minsToAdd = Math.max(1, Math.round(totalElapsed / 60));
       logExtraStudyMinutesToday(minsToAdd);
 
@@ -868,7 +706,7 @@ export function useRoadmapStore() {
 
       setActiveTimer(null);
     },
-    [activeTimer, logExtraStudyMinutesToday, state.nodes, state.resources, toggleResourceWatched, user]
+    [activeTimer, logExtraStudyMinutesToday, state.nodes, state.resources, toggleResourceWatched]
   );
 
   const cancelTaskTimer = useCallback(() => {
@@ -876,38 +714,21 @@ export function useRoadmapStore() {
   }, []);
 
   const resetAllData = useCallback(() => {
-    const prevSnapshot = state;
     const fresh = createInitialRoadmapState();
     setActiveTimer(null);
-    setState({
+    setState((prev) => ({
       ...fresh,
       profile: {
         ...fresh.profile,
-        ownerId: user?.uid ?? 'local',
-        theme: prevSnapshot.profile.theme,
+        ownerId: 'local',
+        theme: prev.profile.theme,
       },
-    });
-
-    if (user) {
-      void clearAllFirestoreRoadmap(user.uid, {
-        branchIds: prevSnapshot.branches.map((b) => b.id),
-        nodeIds: prevSnapshot.nodes.map((n) => n.id),
-        resourceIds: prevSnapshot.resources.map((r) => r.id),
-        projectIds: prevSnapshot.projects.map((p) => p.id),
-        dailyLogDates: prevSnapshot.dailyLogs.map((l) => l.date),
-      });
-    }
-  }, [state, user]);
+    }));
+  }, []);
 
   return {
     state,
     activeTimer,
-    user,
-    authReady,
-    syncing,
-    syncError,
-    signInWithGoogle,
-    signOutUser,
     cycleTheme,
     addBranch,
     updateBranch,
@@ -929,6 +750,8 @@ export function useRoadmapStore() {
     logExtraStudyMinutesToday,
     updateDailyGoals,
     addDatabaseRow,
+    exportCsv,
+    importCsv,
     addSkillSeconds,
     startTaskTimer,
     pauseTaskTimer,

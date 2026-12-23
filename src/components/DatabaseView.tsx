@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  CheckCircle2,
+  Download,
   ExternalLink,
   Globe,
   Lock,
@@ -7,6 +9,8 @@ import {
   Search,
   Timer,
   Trash2,
+  Upload,
+  X,
   Youtube,
 } from 'lucide-react';
 import {
@@ -18,6 +22,7 @@ import {
   SkillNode,
   StudyResource,
 } from '../types/roadmap';
+import { CsvImportSummary } from '../utils/csvSync';
 import { formatSecondsCompact, isNodeUnlocked } from '../utils/gamification';
 
 interface DatabaseViewProps {
@@ -38,6 +43,8 @@ interface DatabaseViewProps {
   onDeleteNode: (nodeId: string) => void;
   onOpenNodeInSheet: (nodeId: string) => void;
   onOpenTimerForNode: (nodeId: string) => void;
+  onExportCsv: () => { rowCount: number };
+  onImportCsv: (csvText: string) => CsvImportSummary;
 }
 
 const COLOR_OPTIONS: BranchColor[] = ['cyan', 'amber', 'emerald', 'rose', 'violet', 'orange'];
@@ -53,6 +60,8 @@ export function DatabaseView({
   onDeleteNode,
   onOpenNodeInSheet,
   onOpenTimerForNode,
+  onExportCsv,
+  onImportCsv,
 }: DatabaseViewProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
@@ -72,6 +81,13 @@ export function DatabaseView({
   const [addingResNodeId, setAddingResNodeId] = useState<string | null>(null);
   const [inlineResUrl, setInlineResUrl] = useState('');
   const [inlineResError, setInlineResError] = useState<string | null>(null);
+
+  // CSV feedback & file input ref
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [csvNotice, setCsvNotice] = useState<{
+    tone: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const sortedBranches = [...branches].sort((a, b) => a.order - b.order);
   const branchMap = new Map(branches.map((b) => [b.id, b]));
@@ -142,22 +158,126 @@ export function DatabaseView({
     setAddingResNodeId(null);
   };
 
+  const handleExportClick = () => {
+    const { rowCount } = onExportCsv();
+    setCsvNotice({
+      tone: 'success',
+      message:
+        rowCount === 0
+          ? 'Plantilla CSV descargada con la columna enlace_recurso lista para llenar.'
+          : `CSV exportado correctamente (${rowCount} ${rowCount === 1 ? 'registro' : 'registros'}).`,
+    });
+  };
+
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const summary = onImportCsv(text);
+      if (!summary.ok) {
+        setCsvNotice({
+          tone: 'error',
+          message: summary.error ?? 'No se pudo importar el archivo CSV.',
+        });
+        return;
+      }
+
+      const addedLabel = summary.added === 1 ? 'agregado' : 'agregados';
+      const updatedLabel = summary.updated === 1 ? 'actualizado' : 'actualizados';
+      const skippedPart =
+        summary.skipped > 0
+          ? ` (${summary.skipped} ${summary.skipped === 1 ? 'fila omitida' : 'filas omitidas'})`
+          : '';
+
+      setCsvNotice({
+        tone: 'success',
+        message: `Importación lista en localStorage: ${summary.added} ${addedLabel} y ${summary.updated} ${updatedLabel}${skippedPart}.`,
+      });
+    } catch {
+      setCsvNotice({
+        tone: 'error',
+        message: 'No se pudo leer el archivo seleccionado. Verifica que sea un .csv válido.',
+      });
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 pb-28 md:pb-12 space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="space-y-1">
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
             Base de Datos de Aprendizaje
           </h1>
-          <p className="text-sm text-[var(--text-muted)] mt-0.5">
-            Cada fila que agregues o edites aquí actualiza automáticamente el mapa de constelaciones.
+          <p className="text-sm text-[var(--text-muted)]">
+            Guardado 100% local en tu navegador. Usa <strong className="font-semibold text-[var(--text-primary)]">enlace_recurso</strong> como llave única al importar o exportar CSV.
           </p>
         </div>
-        <span className="font-mono-num text-xs text-[var(--text-muted)] shrink-0">
-          {rows.length} de {nodes.length} registros
-        </span>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <span className="font-mono-num text-xs text-[var(--text-muted)] mr-1">
+            {rows.length} de {nodes.length} registros
+          </span>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => void handleImportFileChange(e)}
+            className="hidden"
+            aria-label="Seleccionar archivo CSV para importar"
+          />
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="min-h-[42px] px-4 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-sm font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+          >
+            <Upload className="w-4 h-4 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
+            <span>Importar CSV</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportClick}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+          >
+            <Download className="w-4 h-4" aria-hidden="true" />
+            <span>Exportar CSV</span>
+          </button>
+        </div>
       </div>
+
+      {/* CSV Import / Export Feedback Banner */}
+      {csvNotice && (
+        <div
+          role={csvNotice.tone === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+          className={`rounded-xl px-4 py-3 border text-sm flex items-center justify-between gap-3 ${
+            csvNotice.tone === 'success'
+              ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-800 dark:text-emerald-200'
+              : 'bg-rose-500/12 border-rose-500/35 text-rose-800 dark:text-rose-200'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            {csvNotice.tone === 'success' && (
+              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+            <span className="font-medium">{csvNotice.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCsvNotice(null)}
+            aria-label="Cerrar aviso"
+            className="min-h-[32px] min-w-[32px] rounded-lg flex items-center justify-center opacity-75 hover:opacity-100 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Add Row Form ("Agregar fila") */}
       <form

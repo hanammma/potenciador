@@ -1,11 +1,8 @@
-import { User } from 'firebase/auth';
 import {
   BarChart3,
   Check,
   Compass,
   FolderGit2,
-  LogIn,
-  LogOut,
   Moon,
   Sparkles,
   Star,
@@ -19,10 +16,6 @@ import { PWAInstallButton } from './PWAInstallButton';
 interface TopBarAndStatsProps {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
-  user: User | null;
-  syncing: boolean;
-  onSignIn: () => void;
-  onSignOut: () => void;
   onToggleTheme: () => void;
   totalXP: number;
   levelNumber: number;
@@ -48,10 +41,6 @@ const NAV_ITEMS: { id: AppTab; label: string; icon: typeof Compass }[] = [
 export function TopBarAndStats({
   activeTab,
   onSelectTab,
-  user,
-  syncing,
-  onSignIn,
-  onSignOut,
   onToggleTheme,
   totalXP,
   levelNumber,
@@ -110,30 +99,18 @@ export function TopBarAndStats({
             })}
           </nav>
 
-          {/* Zone 3: Single Primary Account / Sync Action */}
-          <div className="flex items-center shrink-0">
-            {user ? (
-              <button
-                type="button"
-                onClick={onSignOut}
-                title={`Conectado como ${user.email || 'Usuario'}. Toca para salir`}
-                className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] text-xs font-medium flex items-center gap-2 whitespace-nowrap shrink-0 hover:bg-[var(--bg-elevated)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
-              >
-                <span className="truncate max-w-[120px] sm:max-w-[160px]">
-                  {syncing ? 'Sincronizando…' : user.displayName?.split(' ')[0] || 'Cuenta'}
-                </span>
-                <LogOut className="w-3.5 h-3.5 text-[var(--text-muted)]" aria-hidden="true" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onSignIn}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:opacity-90 border border-[var(--border-hairline)] text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
-              >
-                <LogIn className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
-                <span>Guardar en nube</span>
-              </button>
-            )}
+          {/* Zone 3: Local Controls (Install & Theme Toggle) */}
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton />
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label="Cambiar entre modo claro y oscuro"
+              className="min-h-[40px] min-w-[40px] rounded-lg border border-[var(--border-hairline)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
+            >
+              <Sun className="w-4 h-4 hidden dark:block" aria-hidden="true" />
+              <Moon className="w-4 h-4 block dark:hidden" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </header>
@@ -150,18 +127,6 @@ export function TopBarAndStats({
               <p className="text-sm text-[var(--text-muted)] truncate sm:whitespace-normal">
                 {motivationalMessage}
               </p>
-              <div className="flex items-center gap-2 shrink-0">
-                <PWAInstallButton />
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  aria-label="Cambiar entre modo claro y oscuro"
-                  className="min-h-[40px] min-w-[40px] rounded-lg border border-[var(--border-hairline)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer"
-                >
-                  <Sun className="w-4 h-4 hidden dark:block" aria-hidden="true" />
-                  <Moon className="w-4 h-4 block dark:hidden" aria-hidden="true" />
-                </button>
-              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">

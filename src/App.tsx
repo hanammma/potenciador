@@ -21,11 +21,6 @@ function RoadmapApp() {
   const {
     state,
     activeTimer,
-    user,
-    syncing,
-    syncError,
-    signInWithGoogle,
-    signOutUser,
     cycleTheme,
     addBranch,
     updateBranch,
@@ -47,6 +42,8 @@ function RoadmapApp() {
     logExtraStudyMinutesToday,
     updateDailyGoals,
     addDatabaseRow,
+    exportCsv,
+    importCsv,
     addSkillSeconds,
     startTaskTimer,
     pauseTaskTimer,
@@ -96,10 +93,6 @@ function RoadmapApp() {
       <TopBarAndStats
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        user={user}
-        syncing={syncing}
-        onSignIn={signInWithGoogle}
-        onSignOut={signOutUser}
         onToggleTheme={cycleTheme}
         totalXP={xpSummary.totalXP}
         levelNumber={levelInfo.levelNumber}
@@ -126,17 +119,6 @@ function RoadmapApp() {
           onFinish={finishTaskTimer}
           onCancel={cancelTaskTimer}
         />
-      )}
-
-      {syncError && (
-        <div
-          role="alert"
-          className="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-4"
-        >
-          <div className="rounded-xl px-4 py-2.5 bg-rose-500/15 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-200">
-            Aviso de sincronización: {syncError}
-          </div>
-        </div>
       )}
 
       <main className="flex-1">
@@ -176,6 +158,8 @@ function RoadmapApp() {
             onDeleteNode={deleteNode}
             onOpenNodeInSheet={setSelectedNodeId}
             onOpenTimerForNode={(nodeId) => openTimerForNode(nodeId)}
+            onExportCsv={exportCsv}
+            onImportCsv={importCsv}
           />
         )}
 
