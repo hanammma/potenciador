@@ -1,0 +1,289 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User streak, daily goal targets, and theme preference.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "streakCount": {
+          "type": "number"
+        },
+        "lastStudyDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$"
+        },
+        "dailyGoalMinutes": {
+          "type": "number"
+        },
+        "dailyGoalNodes": {
+          "type": "number"
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["dark", "light", "system"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "streakCount", "lastStudyDate", "dailyGoalMinutes", "dailyGoalNodes", "theme", "createdAt", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Skill area / group branching horizontally from the main trunk.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "color": {
+          "type": "string",
+          "enum": ["cyan", "amber", "emerald", "rose", "violet", "orange"]
+        },
+        "order": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "color", "order", "createdAt", "updatedAt"]
+    },
+    "SkillNode": {
+      "title": "SkillNode",
+      "description": "Individual skill level node belonging to a branch.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "branchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "order": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pendiente", "En curso", "Completado"]
+        },
+        "stars": {
+          "type": "number"
+        },
+        "secondsSpent": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "completedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "branchId", "name", "order", "status", "stars", "secondsSpent", "notes", "completedAt", "createdAt", "updatedAt"]
+    },
+    "StudyResource": {
+      "title": "StudyResource",
+      "description": "YouTube or web study resource attached to a skill node.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nodeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "url": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 1000,
+          "pattern": "^https?://.+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["youtube", "web"]
+        },
+        "watched": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "nodeId", "title", "url", "kind", "watched", "createdAt", "updatedAt"]
+    },
+    "ProjectItem": {
+      "title": "ProjectItem",
+      "description": "Portfolio or practice project associated with a branch.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "branchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "githubUrl": {
+          "type": "string",
+          "maxLength": 1000,
+          "pattern": "^(|https?://.+)$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Idea", "En curso", "Terminado", "Publicado"]
+        },
+        "minutesSpent": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "branchId", "githubUrl", "status", "minutesSpent", "createdAt", "updatedAt"]
+    },
+    "DailyLog": {
+      "title": "DailyLog",
+      "description": "Daily study session log for streak and XP analytics.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "studied": {
+          "type": "boolean"
+        },
+        "xpSnapshot": {
+          "type": "number"
+        },
+        "nodesCompletedCount": {
+          "type": "number"
+        },
+        "studyMinutes": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "date", "studied", "xpSnapshot", "nodesCompletedCount", "studyMinutes", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile storing daily streak, goals, and theme settings."
+    },
+    "/users/{userId}/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Skill area branches belonging to the user."
+    },
+    "/users/{userId}/nodes/{nodeId}": {
+      "schema": { "$ref": "#/entities/SkillNode" },
+      "description": "Individual skill nodes belonging to a branch."
+    },
+    "/users/{userId}/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/StudyResource" },
+      "description": "Study links (YouTube/web) belonging to a skill node."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ProjectItem" },
+      "description": "User projects associated with skill branches."
+    },
+    "/users/{userId}/dailyLogs/{logId}": {
+      "schema": { "$ref": "#/entities/DailyLog" },
+      "description": "Daily study logs for streak history and analytics charts."
+    }
+  }
+}

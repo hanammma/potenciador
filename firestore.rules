@@ -1,0 +1,266 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    match /users/{userId} {
+      function isValidUserProfile(data) {
+        return data.keys().hasAll([
+          'ownerId', 'streakCount', 'lastStudyDate', 'dailyGoalMinutes', 'dailyGoalNodes', 'theme', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'streakCount', 'lastStudyDate', 'dailyGoalMinutes', 'dailyGoalNodes', 'theme', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.streakCount is number && data.streakCount >= 0 && data.streakCount <= 10000 &&
+        data.lastStudyDate is string && data.lastStudyDate.size() <= 10 &&
+        (data.lastStudyDate == '' || data.lastStudyDate.matches('^\\d{4}-\\d{2}-\\d{2}$')) &&
+        data.dailyGoalMinutes is number && data.dailyGoalMinutes >= 5 && data.dailyGoalMinutes <= 720 &&
+        data.dailyGoalNodes is number && data.dailyGoalNodes >= 1 && data.dailyGoalNodes <= 50 &&
+        data.theme in ['dark', 'light', 'system'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+      }
+
+      allow get: if isSignedIn() && isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['streakCount', 'lastStudyDate', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['dailyGoalMinutes', 'dailyGoalNodes', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(userId);
+
+      match /branches/{branchId} {
+        function isValidBranch(data) {
+          return data.keys().hasAll(['ownerId', 'name', 'color', 'order', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['ownerId', 'name', 'color', 'order', 'createdAt', 'updatedAt']) &&
+          isValidId(data.ownerId) &&
+          data.ownerId == request.auth.uid &&
+          data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+          data.color in ['cyan', 'amber', 'emerald', 'rose', 'violet', 'orange'] &&
+          data.order is number && data.order >= 0 && data.order <= 1000 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+        }
+
+        allow get: if isSignedIn() && isOwner(userId) && isValidId(branchId) && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(branchId)
+          && isValidBranch(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+        allow update: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(branchId)
+          && isValidBranch(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'color', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['order', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(branchId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      match /nodes/{nodeId} {
+        function isValidSkillNode(data) {
+          return data.keys().hasAll([
+            'ownerId', 'branchId', 'name', 'order', 'status', 'stars', 'secondsSpent', 'notes', 'completedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasOnly([
+            'ownerId', 'branchId', 'name', 'order', 'status', 'stars', 'secondsSpent', 'notes', 'completedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidId(data.ownerId) &&
+          data.ownerId == request.auth.uid &&
+          isValidId(data.branchId) &&
+          data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+          data.order is number && data.order >= 0 && data.order <= 1000 &&
+          data.status in ['Pendiente', 'En curso', 'Completado'] &&
+          data.stars is number && data.stars >= 0 && data.stars <= 5 &&
+          data.secondsSpent is number && data.secondsSpent >= 0 && data.secondsSpent <= 3600000 &&
+          data.notes is string && data.notes.size() <= 4000 &&
+          data.completedAt is string && data.completedAt.size() <= 40 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+        }
+
+        allow get: if isSignedIn() && isOwner(userId) && isValidId(nodeId) && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(nodeId)
+          && isValidSkillNode(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/branches/$(incoming().branchId));
+        allow update: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(nodeId)
+          && isValidSkillNode(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/branches/$(incoming().branchId))
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedAt', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['stars', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['secondsSpent', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'branchId', 'order', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(nodeId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      match /resources/{resourceId} {
+        function isValidStudyResource(data) {
+          return data.keys().hasAll(['ownerId', 'nodeId', 'title', 'url', 'kind', 'watched', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['ownerId', 'nodeId', 'title', 'url', 'kind', 'watched', 'createdAt', 'updatedAt']) &&
+          isValidId(data.ownerId) &&
+          data.ownerId == request.auth.uid &&
+          isValidId(data.nodeId) &&
+          data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+          data.url is string && data.url.size() >= 8 && data.url.size() <= 1000 &&
+          data.url.matches('^https?://.+$') &&
+          data.kind in ['youtube', 'web'] &&
+          data.watched is bool &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+        }
+
+        allow get: if isSignedIn() && isOwner(userId) && isValidId(resourceId) && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(resourceId)
+          && isValidStudyResource(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/nodes/$(incoming().nodeId));
+        allow update: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(resourceId)
+          && isValidStudyResource(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().nodeId == existing().nodeId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['watched', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'url', 'kind', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(resourceId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      match /projects/{projectId} {
+        function isValidProjectItem(data) {
+          return data.keys().hasAll(['ownerId', 'title', 'branchId', 'githubUrl', 'status', 'minutesSpent', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['ownerId', 'title', 'branchId', 'githubUrl', 'status', 'minutesSpent', 'createdAt', 'updatedAt']) &&
+          isValidId(data.ownerId) &&
+          data.ownerId == request.auth.uid &&
+          data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+          isValidId(data.branchId) &&
+          data.githubUrl is string && data.githubUrl.size() <= 1000 &&
+          (data.githubUrl == '' || data.githubUrl.matches('^https?://.+$')) &&
+          data.status in ['Idea', 'En curso', 'Terminado', 'Publicado'] &&
+          data.minutesSpent is number && data.minutesSpent >= 0 && data.minutesSpent <= 100000 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+        }
+
+        allow get: if isSignedIn() && isOwner(userId) && isValidId(projectId) && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(projectId)
+          && isValidProjectItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/branches/$(incoming().branchId));
+        allow update: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(projectId)
+          && isValidProjectItem(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/branches/$(incoming().branchId))
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['minutesSpent', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'branchId', 'githubUrl', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(projectId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      match /dailyLogs/{logId} {
+        function isValidDailyLog(data) {
+          return data.keys().hasAll(['ownerId', 'date', 'studied', 'xpSnapshot', 'nodesCompletedCount', 'studyMinutes', 'createdAt', 'updatedAt']) &&
+          data.keys().hasOnly(['ownerId', 'date', 'studied', 'xpSnapshot', 'nodesCompletedCount', 'studyMinutes', 'createdAt', 'updatedAt']) &&
+          isValidId(data.ownerId) &&
+          data.ownerId == request.auth.uid &&
+          data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+          data.studied is bool &&
+          data.xpSnapshot is number && data.xpSnapshot >= 0 && data.xpSnapshot <= 1000000 &&
+          data.nodesCompletedCount is number && data.nodesCompletedCount >= 0 && data.nodesCompletedCount <= 10000 &&
+          data.studyMinutes is number && data.studyMinutes >= 0 && data.studyMinutes <= 1440 &&
+          data.createdAt is timestamp &&
+          data.updatedAt is timestamp;
+        }
+
+        allow get: if isSignedIn() && isOwner(userId) && isValidId(logId) && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(logId)
+          && isValidDailyLog(incoming())
+          && incoming().date == logId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+        allow update: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(logId)
+          && isValidDailyLog(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().date == existing().date
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'studied', 'xpSnapshot', 'nodesCompletedCount', 'studyMinutes', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() && isEmailVerified() && isOwner(userId) && isValidId(logId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Rumbo Producto",
+  "description": "Mapa visual de habilidades, seguimiento diario, recursos de estudio, proyectos y analítica de progreso hacia prácticas en Product Management y Product Growth.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
